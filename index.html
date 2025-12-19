@@ -190,10 +190,14 @@
                 <div class="flex items-center justify-between mb-6 border-b pb-4">
                     <h2 class="font-bold text-slate-800">執行緒任務分配與延遲</h2>
                     <div class="flex items-center gap-4 text-xs font-bold text-slate-400 uppercase">
-                        <span>CD: 4T</span> | <span>Task: 3T</span>
+                        <span>CD: 4T</span>
                         <div>模擬時數: <input type="number" id="simDuration" value="60"
                                 class="w-16 border rounded text-center text-slate-700 font-black"></div>
                     </div>
+                </div>
+                <div class="mb-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                    <h3 class="font-bold text-slate-700 text-xs uppercase mb-3 text-center">任務執行時間設定 (T)</h3>
+                    <div class="grid grid-cols-4 gap-4" id="taskDurationConfig"></div>
                 </div>
                 <div id="threadConfig" class="grid grid-cols-1 md:grid-cols-5 gap-4 mb-4"></div>
                 <div class="flex justify-end">
@@ -221,7 +225,7 @@
             { id: '藍', color: 'blue', active: 'peer-checked:bg-blue-500' },
             { id: '綠', color: 'green', active: 'peer-checked:bg-green-500' }
         ];
-        const TASK_DURATION = 3;
+
         const THREAD_CD = 4;
 
         let currentT = 0;
@@ -230,6 +234,16 @@
         let simResults = { threadLogs: {}, globalLogs: [], historyState: [], waitStats: {} };
 
         function initConfigUI() {
+            const taskContainer = document.getElementById('taskDurationConfig');
+            TASKS.forEach(t => {
+                taskContainer.innerHTML += `
+                    <div class="flex flex-col items-center gap-1">
+                        <span class="text-xs font-bold text-slate-500">${t.id}</span>
+                        <input type="number" id="duration-${t.id}" value="2" class="w-16 border-2 border-${t.color}-200 focus:border-${t.color}-500 rounded text-center text-${t.color}-600 font-black">
+                    </div>
+                `;
+            });
+
             const container = document.getElementById('threadConfig');
             THREAD_IDS.forEach((tid, idx) => {
                 const div = document.createElement('div');
@@ -251,6 +265,11 @@
             const globalLogs = [];
             const historyState = [];
             const waitStats = {};
+
+            const taskDurations = {};
+            TASKS.forEach(t => {
+                taskDurations[t.id] = parseInt(document.getElementById(`duration-${t.id}`).value) || 2;
+            });
 
             // 核心邏輯狀態
             let successStarted = { '紅': false, '黃': false, '藍': false, '綠': false };
@@ -324,9 +343,10 @@
                                 // 成功啟動
                                 if (!successStarted[target]) {
                                     successStarted[target] = true;
-                                    taskBusyUntil[target] = t + TASK_DURATION;
-                                    threadLogs[tid].push({ t, type: 'success', task: target, color: taskInfo.color, duration: TASK_DURATION });
-                                    globalLogs.push({ t, msg: `[${t}T] ${tid} 成功啟動 ${target}` });
+                                    const duration = taskDurations[target];
+                                    taskBusyUntil[target] = t + duration;
+                                    threadLogs[tid].push({ t, type: 'success', task: target, color: taskInfo.color, duration: duration });
+                                    globalLogs.push({ t, msg: `[${t}T] ${tid} 成功啟動 ${target} (持續 ${duration}T)` });
                                 } else {
                                     // 雖然物理可用但週期內已成功過一次 (紅黃藍只能執行一次)
                                     // 這裡正常來說會被 Filter 擋掉，但保險起見記錄為等待
