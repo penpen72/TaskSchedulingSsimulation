@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>精確排程模擬器 - 週期物理鎖定版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .gantt-grid {
+            display: grid;
+            grid-template-columns: 100px 1fr;
+            gap: 1px;
+            background-color: #f1f5f9;
+            border: 1px solid #e2e8f0;
+        }
+
+        .task-bar {
+            position: absolute;
+            height: 80%;
+            top: 10%;
+            border-radius: 4px;
+            font-size: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+            z-index: 10;
+            transition: all 0.2s ease;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        }
+
+        .cd-bar {
+            position: absolute;
+            height: 40%;
+            top: 30%;
+            background-color: #f8fafc;
+            border: 1px dashed #cbd5e1;
+            border-radius: 4px;
+            z-index: 5;
+            opacity: 0.4;
+        }
+
+        .bg-red-task {
+            background-color: #ef4444;
+        }
+
+        .bg-yellow-task {
+            background-color: #f59e0b;
+        }
+
+        .bg-blue-task {
+            background-color: #3b82f6;
+        }
+
+        .bg-green-task {
+            background-color: #10b981;
+        }
+
+        .bg-miss {
+            background-color: #1a1a1a;
+            border: 1.5px solid #ef4444;
+        }
+
+        .playhead {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background-color: #6366f1;
+            z-index: 20;
+            transition: left 0.1s linear;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+
+<body class="bg-slate-100 min-h-screen p-4">
+    <div class="max-w-7xl mx-auto space-y-4">
+
+        <!-- 頂部看板 -->
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
+            <div class="lg:col-span-1 space-y-4">
+                <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                    <h2 class="text-xs font-bold text-slate-400 uppercase mb-3 text-center tracking-widest text-[10px]">
+                        成功任務計數</h2>
+                    <div class="grid grid-cols-2 gap-2 text-center">
+                        <div class="p-2 bg-red-50 rounded-lg border border-red-100">
+                            <div class="text-[9px] text-red-500 font-bold">紅</div>
+                            <div id="countRed" class="text-lg font-black text-red-600">0</div>
+                        </div>
+                        <div class="p-2 bg-amber-50 rounded-lg border border-amber-100">
+                            <div class="text-[9px] text-amber-500 font-bold">黃</div>
+                            <div id="countYellow" class="text-lg font-black text-amber-600">0</div>
+                        </div>
+                        <div class="p-2 bg-blue-50 rounded-lg border border-blue-100">
+                            <div class="text-[9px] text-blue-500 font-bold">藍</div>
+                            <div id="countBlue" class="text-lg font-black text-blue-600">0</div>
+                        </div>
+                        <div class="p-2 bg-emerald-50 rounded-lg border border-emerald-100">
+                            <div class="text-[9px] text-emerald-500 font-bold">綠</div>
+                            <div id="countGreen" class="text-lg font-black text-emerald-600">0</div>
+                        </div>
+                    </div>
+
+                    <div
+                        class="mt-2 grid grid-cols-2 gap-2 text-[9px] text-slate-400 font-bold text-center border-t pt-2">
+                        <div>總 MISS: <span id="statMiss" class="text-rose-500">0</span></div>
+                        <div>總 WAIT: <span id="statWait" class="text-amber-500">0</span></div>
+                    </div>
+
+                    <div class="mt-3 p-2 bg-indigo-50 rounded-lg border border-indigo-100 text-center">
+                        <div id="currentTimeDisp" class="text-2xl font-black text-indigo-600">0 / 60</div>
+                    </div>
+                </div>
+
+                <div class="bg-slate-900 text-white p-4 rounded-xl shadow-lg">
+                    <h2 class="text-[10px] font-bold text-slate-500 uppercase mb-3 flex items-center">
+                        <span class="w-2 h-2 bg-emerald-500 rounded-full mr-2"></span> 週期狀態鎖定
+                    </h2>
+                    <div id="dependencyDisplay" class="space-y-2 text-[11px]"></div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-3 bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="font-bold text-slate-700">執行時序模擬 (Gantt Chart)</h2>
+                    <div class="flex items-center gap-2">
+                        <button id="prevBtn" class="p-1.5 hover:bg-slate-100 rounded border border-slate-200"><svg
+                                class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path d="M15 19l-7-7 7-7"></path>
+                            </svg></button>
+                        <button id="playBtn"
+                            class="px-6 py-1.5 bg-indigo-600 text-white rounded-full font-bold text-sm shadow-md transition-all flex items-center gap-2"><span
+                                id="playLabel">播放模擬</span></button>
+                        <button id="nextBtn" class="p-1.5 hover:bg-slate-100 rounded border border-slate-200"><svg
+                                class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path d="M9 5l7 7-7 7"></path>
+                            </svg></button>
+                        <button id="resetSimBtn"
+                            class="p-1.5 text-rose-500 hover:bg-rose-50 rounded border border-rose-100 ml-2"><svg
+                                class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path
+                                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15">
+                                </path>
+                            </svg></button>
+                    </div>
+                </div>
+                <div class="flex-1 overflow-x-auto custom-scrollbar border rounded-lg bg-slate-50 relative">
+                    <div id="ganttContainer" class="min-w-[1200px] relative"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 統計表格 -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+            <h2 class="font-bold text-slate-700 mb-4 text-xs">處理緒詳細統計 (成功 / MISS / 等待)</h2>
+            <div class="overflow-x-auto">
+                <table class="w-full text-xs text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-50 border-b border-slate-200 text-slate-500">
+                            <th class="p-3">處理緒</th>
+                            <th class="p-3 text-center text-red-500">紅</th>
+                            <th class="p-3 text-center text-amber-500">黃</th>
+                            <th class="p-3 text-center text-blue-500">藍</th>
+                            <th class="p-3 text-center text-emerald-500">綠</th>
+                            <th
+                                class="p-3 text-center bg-slate-100 text-slate-800 font-bold uppercase tracking-tighter">
+                                小計 (S / M / W)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="statsTableBody" class="divide-y divide-slate-100 font-mono text-[11px]"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- 設定面板 -->
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
+            <div class="lg:col-span-3 bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                <div class="flex items-center justify-between mb-6 border-b pb-4">
+                    <h2 class="font-bold text-slate-800">執行緒任務分配與延遲</h2>
+                    <div class="flex items-center gap-4 text-xs font-bold text-slate-400 uppercase">
+                        <span>CD: 4T</span> | <span>Task: 3T</span>
+                        <div>模擬時數: <input type="number" id="simDuration" value="60"
+                                class="w-16 border rounded text-center text-slate-700 font-black"></div>
+                    </div>
+                </div>
+                <div id="threadConfig" class="grid grid-cols-1 md:grid-cols-5 gap-4 mb-4"></div>
+                <div class="flex justify-end">
+                    <button id="runBtn"
+                        class="px-10 py-3 bg-indigo-600 text-white font-black rounded-xl shadow-lg transition active:scale-95 flex items-center gap-2">
+                        更新設定並重啟模擬
+                    </button>
+                </div>
+            </div>
+            <div class="lg:col-span-1 bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col">
+                <h2 class="text-xs font-bold text-slate-400 mb-2 uppercase tracking-widest text-center text-xs">處理日誌
+                </h2>
+                <div id="logContent"
+                    class="flex-1 h-64 overflow-y-auto text-[10px] font-mono bg-slate-900 text-slate-300 p-2 rounded-lg border leading-relaxed custom-scrollbar">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const THREAD_IDS = ['A', 'B', 'C', 'D', 'E'];
+        const TASKS = [
+            { id: '紅', color: 'red', active: 'peer-checked:bg-red-500' },
+            { id: '黃', color: 'yellow', active: 'peer-checked:bg-yellow-500' },
+            { id: '藍', color: 'blue', active: 'peer-checked:bg-blue-500' },
+            { id: '綠', color: 'green', active: 'peer-checked:bg-green-500' }
+        ];
+        const TASK_DURATION = 3;
+        const THREAD_CD = 4;
+
+        let currentT = 0;
+        let isPlaying = false;
+        let playInterval = null;
+        let simResults = { threadLogs: {}, globalLogs: [], historyState: [], waitStats: {} };
+
+        function initConfigUI() {
+            const container = document.getElementById('threadConfig');
+            THREAD_IDS.forEach((tid, idx) => {
+                const div = document.createElement('div');
+                div.className = "bg-slate-50 p-3 rounded-xl border border-slate-200 flex flex-col items-center gap-2 shadow-sm";
+                let taskBtns = TASKS.map(t => `
+                    <label class="cursor-pointer">
+                        <input type="checkbox" value="${t.id}" data-thread="${tid}" class="hidden peer" checked>
+                        <span class="w-8 h-8 rounded-lg flex items-center justify-center border-2 border-slate-200 bg-white text-slate-300 font-bold text-xs ${t.active} peer-checked:text-white transition-all shadow-sm">${t.id}</span>
+                    </label>
+                `).join('');
+                div.innerHTML = `<div class="font-black text-slate-700 uppercase">T-${tid}</div><div class="grid grid-cols-2 gap-2">${taskBtns}</div><div class="w-full mt-2 border-t pt-1 text-[10px] text-center text-slate-400 font-bold uppercase">延遲: <input type="number" id="delay-${tid}" value="${idx}" class="w-10 border rounded text-center text-slate-700 font-black"></div>`;
+                container.appendChild(div);
+            });
+        }
+
+        function computeSimulation() {
+            const duration = parseInt(document.getElementById('simDuration').value);
+            const threadLogs = {};
+            const globalLogs = [];
+            const historyState = [];
+            const waitStats = {};
+
+            // 核心邏輯狀態
+            let successStarted = { '紅': false, '黃': false, '藍': false, '綠': false };
+            let physicalFinished = { '紅': false, '黃': false, '藍': false, '綠': false };
+            let taskBusyUntil = { '紅': 0, '黃': 0, '藍': 0, '綠': 0 };
+            let threadReadyAt = {};
+
+            THREAD_IDS.forEach(tid => {
+                threadLogs[tid] = [];
+                waitStats[tid] = Array(duration).fill(false);
+                threadReadyAt[tid] = parseInt(document.getElementById(`delay-${tid}`).value) || 0;
+            });
+
+            for (let t = 0; t < duration; t++) {
+                // --- Step 1: 物理結算與週期重置 ---
+                TASKS.forEach(task => {
+                    if (taskBusyUntil[task.id] === t && t > 0) {
+                        physicalFinished[task.id] = true; // 標記物理執行結束
+
+                        // 重置條件：根據需求，綠色執行完成且紅、黃、藍也早已完成
+                        if (task.id === '綠') {
+                            successStarted = { '紅': false, '黃': false, '藍': false, '綠': false };
+                            physicalFinished = { '紅': false, '黃': false, '藍': false, '綠': false };
+                            globalLogs.push({ t, msg: `[${t}T] 🟢 綠色執行完畢: 重置全週期權限` });
+                        } else {
+                            globalLogs.push({ t, msg: `[${t}T] 結束: ${task.id} 執行完畢，週期內關閉` });
+                        }
+                    }
+                });
+
+                // --- Step 2: 處理緒公平挑選 ---
+                const pickingOrder = [...THREAD_IDS];
+                const shift = t % THREAD_IDS.length;
+                for (let i = 0; i < shift; i++) pickingOrder.push(pickingOrder.shift());
+
+                pickingOrder.forEach(tid => {
+                    if (t >= threadReadyAt[tid]) {
+                        const allowed = Array.from(document.querySelectorAll(`input[data-thread="${tid}"]:checked`)).map(i => i.value);
+
+                        const filtered = allowed.filter(task => {
+                            // 物理正在結束的那一秒(t == busyUntil)不允許選取
+                            if (taskBusyUntil[task] === t && t > 0) return false;
+
+                            // 週期內已經物理完成的任務不可再選
+                            if (physicalFinished[task]) return false;
+
+                            // 邏輯相依性
+                            if (task === '綠') {
+                                // 修正：必須紅黃藍三者皆已「物理完成」才解鎖綠色
+                                const rybFinished = physicalFinished['紅'] && physicalFinished['黃'] && physicalFinished['藍'];
+                                return rybFinished && !successStarted['綠'];
+                            } else {
+                                // 紅黃藍：一旦綠色啟動，就不能再動
+                                return !successStarted['綠'];
+                            }
+                        });
+
+                        if (allowed.length > 0 && filtered.length === 0) {
+                            waitStats[tid][t] = true;
+                        }
+
+                        if (filtered.length > 0) {
+                            // 修正：隨機從符合條件的任務中挑選一個
+                            const targetIndex = Math.floor(Math.random() * filtered.length);
+                            const target = filtered[targetIndex];
+
+                            const taskInfo = TASKS.find(tk => tk.id === target);
+                            const isMiss = t < taskBusyUntil[target];
+
+                            if (!isMiss) {
+                                // 成功啟動
+                                if (!successStarted[target]) {
+                                    successStarted[target] = true;
+                                    taskBusyUntil[target] = t + TASK_DURATION;
+                                    threadLogs[tid].push({ t, type: 'success', task: target, color: taskInfo.color, duration: TASK_DURATION });
+                                    globalLogs.push({ t, msg: `[${t}T] ${tid} 成功啟動 ${target}` });
+                                } else {
+                                    // 雖然物理可用但週期內已成功過一次 (紅黃藍只能執行一次)
+                                    // 這裡正常來說會被 Filter 擋掉，但保險起見記錄為等待
+                                    waitStats[tid][t] = true;
+                                }
+                            } else {
+                                // 啟動發生 MISS (物理衝突)
+                                threadLogs[tid].push({ t, type: 'miss', task: target, color: taskInfo.color, duration: 1 });
+                                globalLogs.push({ t, msg: `[${t}T] ${tid} 啟動 ${target} 發生 MISS` });
+                            }
+
+                            // 統一冷卻 4T
+                            threadReadyAt[tid] = t + THREAD_CD;
+                            threadLogs[tid].push({ t: t + 0.1, type: 'cd', duration: THREAD_CD });
+                        }
+                    }
+                });
+
+                historyState.push({
+                    started: { ...successStarted },
+                    finished: { ...physicalFinished },
+                    isBusy: {
+                        '紅': t < taskBusyUntil['紅'],
+                        '黃': t < taskBusyUntil['黃'],
+                        '藍': t < taskBusyUntil['藍'],
+                        '綠': t < taskBusyUntil['綠']
+                    }
+                });
+            }
+
+            simResults = { threadLogs, globalLogs, historyState, waitStats, duration };
+            currentT = 0;
+            renderGanttBase();
+            updateFrame();
+        }
+
+        function renderGanttBase() {
+            const container = document.getElementById('ganttContainer');
+            container.innerHTML = '<div id="playhead" class="playhead" style="left: 100px;"></div>';
+            const duration = simResults.duration;
+            const header = document.createElement('div');
+            header.className = 'gantt-grid bg-slate-100 font-bold text-[9px] h-8 sticky top-0 z-30 shadow-sm';
+            header.innerHTML = `<div class="flex items-center justify-center border-r text-slate-500 uppercase font-black">時間 T</div><div class="flex relative w-full h-full">${Array.from({ length: duration }).map((_, i) => `<div class="flex-1 flex items-center justify-center border-r border-slate-200 text-slate-400 font-mono">${i}</div>`).join('')}</div>`;
+            container.appendChild(header);
+            THREAD_IDS.forEach(tid => {
+                const row = document.createElement('div');
+                row.className = 'gantt-grid border-b border-slate-100';
+                row.innerHTML = `<div class="flex items-center justify-center bg-white border-r font-black text-xs text-slate-400 italic">${tid}</div><div class="relative w-full h-[45px] bg-white flex" id="row-${tid}">${Array.from({ length: duration }).map(() => `<div class="flex-1 border-r border-slate-50"></div>`).join('')}</div>`;
+                container.appendChild(row);
+            });
+        }
+
+        function updateFrame() {
+            const duration = simResults.duration;
+            const progress = (currentT / duration) * 100;
+            document.getElementById('playhead').style.left = `calc(100px + ${progress}%)`;
+            document.getElementById('currentTimeDisp').innerText = `${currentT} / ${duration}`;
+
+            const threadStats = {};
+            const globalTaskCounts = { '紅': 0, '黃': 0, '藍': 0, '綠': 0 };
+            let totalMiss = 0, totalWait = 0;
+
+            THREAD_IDS.forEach(tid => {
+                threadStats[tid] = { '紅': { s: 0, m: 0 }, '黃': { s: 0, m: 0 }, '藍': { s: 0, m: 0 }, '綠': { s: 0, m: 0 }, ts: 0, tm: 0, tw: 0 };
+                const row = document.getElementById(`row-${tid}`);
+                row.querySelectorAll('.task-bar, .cd-bar').forEach(el => el.remove());
+
+                for (let i = 0; i <= currentT; i++) if (simResults.waitStats[tid][i]) { threadStats[tid].tw++; totalWait++; }
+
+                simResults.threadLogs[tid].forEach(log => {
+                    if (log.t <= currentT) {
+                        const bar = document.createElement('div');
+                        const unit = (log.t / duration) * 100, w = Math.min((log.duration / duration) * 100, ((currentT - log.t + 1) / duration) * 100);
+                        if (log.type === 'success') {
+                            bar.className = `task-bar bg-${log.color}-task`; bar.style.left = `${unit}%`; bar.style.width = `${w}%`; bar.innerText = log.task;
+                            threadStats[tid][log.task].s++; threadStats[tid].ts++; globalTaskCounts[log.task]++;
+                        } else if (log.type === 'miss') {
+                            bar.className = `task-bar bg-miss`; bar.style.left = `${unit}%`; bar.style.width = `${(1 / duration) * 100}%`; bar.innerText = "!";
+                            threadStats[tid][log.task].m++; threadStats[tid].tm++; totalMiss++;
+                        } else if (log.type === 'cd') {
+                            bar.className = `cd-bar`; bar.style.left = `${unit}%`; bar.style.width = `${w}%`;
+                        }
+                        row.appendChild(bar);
+                    }
+                });
+            });
+
+            TASKS.forEach(t => {
+                const idMap = { '紅': 'Red', '黃': 'Yellow', '藍': 'Blue', '綠': 'Green' };
+                const el = document.getElementById(`count${idMap[t.id]}`);
+                if (el) el.innerText = globalTaskCounts[t.id];
+            });
+            document.getElementById('statMiss').innerText = totalMiss;
+            document.getElementById('statWait').innerText = totalWait;
+            document.getElementById('logContent').innerHTML = simResults.globalLogs.filter(l => l.t <= currentT).reverse().map(l => `<div class="border-b border-slate-700 py-1 text-xs">${l.msg}</div>`).join('');
+
+            const hState = simResults.historyState[Math.min(currentT, duration - 1)] || { started: {}, finished: {}, isBusy: {} };
+            const depDiv = document.getElementById('dependencyDisplay');
+            depDiv.innerHTML = TASKS.map(t => {
+                let status = "可用", color = "bg-emerald-500";
+                if (hState.isBusy[t.id]) { status = "執行中"; color = "bg-amber-400 animate-pulse"; }
+                else if (hState.finished[t.id]) { status = "週期內關閉"; color = "bg-rose-500"; }
+                else if (t.id === '綠' && !(hState.finished['紅'] && hState.finished['黃'] && hState.finished['藍'])) { status = "需RYB完成"; color = "bg-slate-600"; }
+                return `<div class="flex justify-between items-center"><span class="flex items-center gap-1 font-bold"><span class="w-1.5 h-1.5 rounded-full ${color}"></span> ${t.id}</span><span class="text-slate-500 font-mono text-[9px] uppercase tracking-tighter">${status}</span></div>`;
+            }).join('');
+
+            document.getElementById('statsTableBody').innerHTML = THREAD_IDS.map(tid => {
+                const s = threadStats[tid];
+                const displayStr = `${s.ts} / ${s.tm} / <span class="text-amber-600">${s.tw}</span>`;
+                return `<tr><td class="p-3 font-black text-slate-700">Thread ${tid}</td><td class="text-center">${s['紅'].s}/${s['紅'].m}</td><td class="text-center">${s['黃'].s}/${s['黃'].m}</td><td class="text-center">${s['藍'].s}/${s['藍'].m}</td><td class="text-center">${s['綠'].s}/${s['綠'].m}</td><td class="p-3 text-center bg-slate-50 font-black text-slate-800">${displayStr}</td></tr>`;
+            }).join('');
+        }
+
+        function togglePlay() {
+            isPlaying = !isPlaying;
+            const btn = document.getElementById('playBtn'), label = document.getElementById('playLabel');
+            if (isPlaying) {
+                btn.className = "px-6 py-1.5 bg-rose-500 text-white rounded-full font-bold text-sm shadow-md scale-105 transition-all"; label.innerText = "暫停播放";
+                playInterval = setInterval(() => { if (currentT < simResults.duration - 1) { currentT++; updateFrame(); } else togglePlay(); }, 150);
+            } else {
+                btn.className = "px-6 py-1.5 bg-indigo-600 text-white rounded-full font-bold text-sm shadow-md transition-all"; label.innerText = "播放模擬";
+                clearInterval(playInterval);
+            }
+        }
+
+        window.onload = () => {
+            initConfigUI(); computeSimulation();
+            document.getElementById('runBtn').addEventListener('click', () => { if (isPlaying) togglePlay(); computeSimulation(); });
+            document.getElementById('playBtn').addEventListener('click', togglePlay);
+            document.getElementById('resetSimBtn').addEventListener('click', () => { if (isPlaying) togglePlay(); currentT = 0; updateFrame(); });
+            document.getElementById('nextBtn').addEventListener('click', () => { if (currentT < simResults.duration - 1) { currentT++; updateFrame(); } });
+            document.getElementById('prevBtn').addEventListener('click', () => { if (currentT > 0) { currentT--; updateFrame(); } });
+        };
+    </script>
+</body>
+
+</html>
