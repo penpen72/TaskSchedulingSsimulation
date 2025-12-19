@@ -301,7 +301,7 @@
                             if (task === '綠') {
                                 // 修正：必須紅黃藍三者皆已「物理完成」才解鎖綠色
                                 const rybFinished = physicalFinished['紅'] && physicalFinished['黃'] && physicalFinished['藍'];
-                                return rybFinished && !successStarted['綠'];
+                                return rybFinished;
                             } else {
                                 // 紅黃藍：一旦綠色啟動，就不能再動
                                 return !successStarted['綠'];
